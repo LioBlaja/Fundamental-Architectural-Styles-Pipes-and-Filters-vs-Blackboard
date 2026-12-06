@@ -1,76 +1,109 @@
-# Fundamental-Architectural-Styles-Pipes-and-Filters-vs-Blackboard
+# Review Moderation Bot: Pipes-and-Filters vs Blackboard
+
+A mock review-moderation bot written in Java and built twice on the same set of reusable components, once as a Pipes-and-Filters pipeline and once as a multi-threaded Blackboard system, to compare the two architectural styles.
+
+## What I built
+
+- **A shared `Filter` interface** (`apply(Review)`, `getPriority()`) and six components that implement it, used unchanged by both architectures:
+  - `CheckBuyers`: flags the review for deletion if the user is not in a hard-coded buyers map for that product.
+  - `CheckProfanities`: flags the review if the text contains `@#$%`.
+  - `PropagandaDetection`: flags the review if the text contains `propaganda`.
+  - `LinksFilter`: flags the review if the text contains `http`.
+  - `Resize`: lowercases the attachment string (mock image resize).
+  - `SentimentDetection`: counts uppercase and lowercase letters and appends ` +` (more uppercase), ` -` (more lowercase) or ` =` (equal) to the text.
+- **A `Review` model** that holds the four fields and a `toBeDeleted` flag. Eliminator components only set the flag, so the controller decides what happens to rejected reviews.
+- **Ordering by priority.** Eliminators and `SentimentDetection` have priority 0 and `Resize` has priority 1.
+- **Pipes-and-Filters controller** (`NonConcurentSerialPipesAndFilter`): sorts the registered filters by priority, sends each review through every filter in that order, and removes reviews flagged for deletion from the list.
+- **Blackboard controller** (`NonConcurentBlackBoardController`, with `Blackboard`, `BlackBoardItem` and `BlackBoardService`):
+  - The blackboard wraps each review in a `BlackBoardItem` that records which knowledge sources have signed it and how many signatures it needs, which is one per registered source.
+  - Each knowledge source runs as its own thread (`BlackBoardService`). It repeatedly scans the blackboard, marks an item unavailable while it works on it, applies its filter to any item it has not signed yet, then adds its signature.
+  - When an item has every signature, the source that signed last pushes an event onto a shared `LinkedBlockingQueue`. A consumer thread counts these events, and the controller stops all services once the count reaches its target.
+- **Entry point** `Config.main`: reads `src/files/input.txt` (one `user, product, text, attachment` line per review), runs the Pipes-and-Filters pipeline on it, passes the result through the Blackboard controller and writes the final list to `src/files/output.txt`.
+- **Input generator** `generateMessages.py`: writes N random reviews to `input.txt`. It only keeps reviews whose user is in its own buyers map.
+
+## Pipes-and-Filters vs Blackboard
+
+| | Pipes-and-Filters | Blackboard |
+|---|---|---|
+| Structure | A list of filters that the controller runs in sequence on each review. | Shared data store, with one thread per knowledge source working on it. |
+| Control flow | Centralised and deterministic. The controller sets the order by sorting on priority. | Decentralised. Each source picks the next unsigned, available item it finds, so it does not use priority to decide the order. |
+| Rejected reviews | Removed from the list during the pipeline run. | Only flagged. The controller returns the full review list. |
+| Adding a component | Call `addFilter(filter)` and choose a priority. | Call `addFilter(filter, name)`. The required signature count updates automatically. |
+| Completion | The run ends after the last review leaves the pipeline. | The controller counts fully signed items until it reaches a fixed target of 1000. |
+
+Both controllers take the same component instances, so assembling a different client configuration only means changing which `addFilter` calls appear in `Config.main`. Some alternative configurations are already present there as commented-out lines.
+
+## Run
+
+The Java sources are inside `TEMA1_JAVA-20251201T130318Z-1-001.zip`. You need a JDK (the code uses `List.of`, so Java 9 or later).
+
+```bash
+unzip TEMA1_JAVA-20251201T130318Z-1-001.zip
+cd TEMA1_JAVA
+javac -d bin -sourcepath src src/Config.java
+java -cp bin Config        # reads src/files/input.txt, writes src/files/output.txt
+```
+
+Run `Config` from inside `TEMA1_JAVA`, because it resolves the input and output files relative to the working directory. The Blackboard controller waits for 1000 completed items, so the input it receives must contain at least 1000 reviews.
+
+To generate a new input file with Python 3 (the script prompts for the number of reviews):
+
+```bash
+python3 generateMessages.py   # writes input.txt to the current directory
+```
+
+## Project layout
+
+```
+generateMessages.py                      random review generator (Python)
+TEMA1_JAVA-20251201T130318Z-1-001.zip    Java implementation
+  TEMA1_JAVA/src/Config.java             entry point; assembles both systems
+  TEMA1_JAVA/src/components/             the six Filter components
+  TEMA1_JAVA/src/controllers/            Pipes-and-Filters and Blackboard controllers
+  TEMA1_JAVA/src/misc/                   Review, Filter, Blackboard, BlackBoardItem, BlackBoardService
+  TEMA1_JAVA/src/files/                  input.txt, input2.txt, output.txt
+```
+
+## Original assignment
+
+# DenseMatrixMultiplication
+Implementation of an optimal multiplication of matrixes which will provide the best speedup and used resources 
 
 
+# Assignment2 - Variant: Matrix Multiplication
 
-Design and Architecture of Complex Software Systems (DACSS)
+## Cerințe pentru finalizare
 
-Back to lab assignment list
-Assignment 1: Fundamental Architectural Styles: Pipes-and-Filters vs Blackboard
-Pipes-and-Filters and Blackboard are two architectural styles defined by the different patterns of interaction at runtime between the components of a system. The goal of this assignment is to understand the differences and similarities between these two fundamental architectural styles and to study how the choice of a particular architectural style affects the solution of a problem.
+This variant has a maximum number of 30 points.
 
-You will design and implement two different versions of the same system (automatic review moderator bot), according to the two different architectural styles. The detailed description of the requirements for the system follows in a section below.
+### Problem description
 
-Each student will complete two different implementations: one implementation using pure Pipes and Filters vs another implementation using pure Blackboard architectural styles.
+In this assignment, you will provide several implementations of matrix multiplication algorithms, both serial and parallel versions, and analyze their performance. This assignment continues the discussion about matrix multiplication started in **Lecture DenseMatrix.pdf**.
 
-This assignment puts together two lab sessions (corresponding weeks 2 and 3). The duration of this assignment is 2 weeks (results should be presented no later than week 4). Delays bring a penalty of 1 point for each weeek of delay after the deadline.
+First, explore several options for different implementations of square matrix multiplications, resulting from the possible permutations in the order in which multiplication loops `i`, `j`, `k` are performed.
 
-General grading policy: Grades reflect your individual knowledge and contribution. Each student must complete and present their own solutions. Fraud attempts will be assigned 0(zero) points. Not doing the assignment is assigned by default 4 points.
+Implement matrix multiplication variants corresponding to all 6 permutations of `(i,j,k)`:
+- `i-j-k`
+- `i-k-j`
+- `j-i-k`
+- `j-k-i`
+- `k-i-j`
+- `k-j-i`
 
-References:
+The variants corresponding to `i-j-k` and `i-k-j` have been discussed in **Lecture** and their implementation given in `omp_matrix_mult.c`. Additional reading: [why-loops-do-matter-a-story-of-matrix-multiplication]([https://example.com](https://medium.com/@Styp/why-loops-do-matter-a-story-of-matrix-multiplication-cache-access-patterns-and-java-859111845c25))
 
-    Lecture notes of weeks 2 and 3
-    POSA1 - chap.2.2 (for Pipes and Filters and Blackboard)
-    David Garlan, Mary Shaw, An Introduction to Software Architecture, Technical Report Carnegie-Mellon University, no CMU-CS-94-166, online . (subsections 3.1 - Pipes and Filters, 3.3 - Event-based, 3.5 - Repositories and the exemples in section 4) 
+For all 6 algorithms, implement serial version and parallel version using OpenMP (first two variants are already given in `omp_matrix_mult.c`). Determine which version has the best serial time and which version has the best parallel time.
 
-Detailed description
-Your company develops an Automatic Reviews Moderator bot (well, a simplified mock version only). It can be used as a filtering and labeling preprocessor in online systems handling user reviews of the products of an online shop. Actually, you will maintain a software product line for the product family of review moderators, because you have various clients requiring small variations in the review moderator features.
+Implement also the blocked matrix multiplication algorithm as suggested in **Lecture DenseMatrix.pdf**. Implement the blocked algorithm in serial and parallel version using OpenMP.
 
-The incoming messages are simulated by lines of text, containing tokens separated by comma. Their format is: username, productname, reviewtext, attachment. The attachment is a substring that mocks an attached image. We assume that all lines have a valid format. You are able to support following features:
+Take into account also the case when the size of the matrix is not evenly divisible by the block size.
 
-    elliminate messages from users who have not bought the reviewed product (username is not found in a list of buyers of the product).
-    elliminate messages that contain profanities in the review text (mock implementation: reviewtext substring does not contain @#$%)
-    elliminate messages that contain political propaganda in the review text (mock implementation: reviewtext does not contain +++ or ---)
-    resize pictures in attachment if they are too large(mock implementation: if the attachment substring representing the attached picture contains uppercase letters, transform them in lowercase).
-    remove competitor website links from the text of the message (mock implementation: elliminate substring http from review text)
-    analyze sentiment of the review (positive, negative or neutral) and attach a classification (mock implementation: reviewtext contains more uppercase letters or more lowercase letters determine pozitive or negative sentiment. Append a +, - or = sign at the end of the reviewtext) 
+Perform experiments to determine which is a good block size for your computer.
 
-Your clients will include various online shops, each requiring a customized version of the reviews moderator bot to suit their specific preferences. For example: One client may accept pictures but require them to be resized if they are too large. Another client just does not care about pictures. One client may accept reviews from any user, while another may require reviews only from certified buyers of the product.
+Additional reading: [Anatomy of High-Performance Many-Threaded Matrix Multiplication]([https://example.com](https://www.cs.utexas.edu/~flame/pubs/blis3_ipdps14.pdf))
 
-For example, consider that the required features are: elliminate messages with profanities, accept only reviews from buyers of the product, resize pictures, and determine sentiments. If the registered acquisitions are: John â€“ Laptop; Mary â€“ Phone; Ann - Book, then:
+For all algorithms, work with square matrices `N*N`, where size `N` varies between 1000 and 3000.
 
-For the input:
+The matrix values can be generated randomly.
 
-John, Laptop, ok, PICTURE
-Mary, Phone, @#$%), IMAGE
-Peter, Phone, GREAT, ManyPictures
-Ann, Book, So GOOD, Image
-
-The output will be:
-
-John, Laptop, ok-, picture
-Ann, Book, So GOOD+, image
-
-In both architectural versions, you will implement a collection of specific reusable components handling the various features. It should be easy for your company to reuse them in order to quickly assemble a new custom version of the automatic reviews moderator.
-
-Between certain steps (tasks), there are logical order relationships, while other steps can be done in any order. As a general rule, tasks that eliminate messages should be performed before tasks that transform messages (it makes no sense to first resize pictures and then identify that the message contains profanities, which will cause the message to be eliminated). However, there are no preferred orderings between the different types of eliminator tasks.
-
-In a Pipes-and-Filters style, it is the responsibility of the assembler to ensure that the components (the filters) are placed in a valid order in a linear pipeline. An example of a valid pipeline for the aforementioned example is:
-
-In a Blackboard style, all components have access to the messages in various processing stages (stored on the blackboard) and it is the responsibility of each component (the knowledge sources) to decide when it is a right moment to perform its task on a message.
-
-For each of the two investigated architectural styles (Pipes-Filters and Blackboard):
-
-    design and implement the collection of reusable components handling the various filtering tasks
-    for each style, assemble at least two different systems, according to different client preferences, in order to show the reusability of your components and of your design. 
-
-Optional development
-
-Investigate the impact of concurrency on the two architectural styles: Concurrent Pipes-and-Filters vs Concurrent Blackboard.
-
-Implement versions of the automatic review moderator where transformation tasks are executed concurrently (For Pipes-and-Filters: Filters are active components working in parallel; For Blackboard: Knowledge Sources are active components working in parallel). Pay attention to syncronization !
-
-Additional Resources: APD/PDA lecture slides on Java threads and parallelism
-
-In order to observe relevant behavioural differences, make each processing task to have a configurable duration and experiment with different values for the duration. Have an input of at least N=100 messages and compare the time when their processing is finished, in both cases. For each style, assemble at least two different systems. Find relevant scenarios where each architectural style's strengths and weaknesses are most apparent.
-
-Deadline and Grading: This optional part has a HARD deadline in week 5 and brings 1 Bonus point. The Bonus poimt is granted for a complete fulfillment of the requirements which comprise: the implementations of concurrent PipesFilters and Blackboard, the experiments and measurements, and the discussion and conclusion of the comparison. 
+For each algorithm version, validate its result by implementing an automatic comparison with the result produced by the classical `i-j-k` algorithm version.
